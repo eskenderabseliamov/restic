@@ -31,10 +31,78 @@ Restic показывает, какие блюда можно добавить �
 
 ## Как устроено приложение
 
+Когда пользователь открывает `/catalog`, Django загружает корзину из сессии и запрашивает состав блюд и остатки продуктов. По этим данным приложение определяет, для каких блюд показать активную кнопку «В корзину».
+
+```mermaid
+flowchart TD
+    Browser["Браузер"] -->|"GET /catalog"| View["Django · представление catalog"]
+    View --> Cart["Cart · корзина"]
+    Cart --> Session[("SQLite · сессии Django")]
+    View --> Repo["Goods_repository · проверка запасов"]
+    Cart -->|"Запрос блюд по ID"| Repo
+    Repo -->|"pyodbc"| DB[("SQL Server · меню, рецепты и запасы")]
+    View -->|"Доступность блюд"| Page["HTML · catalog.html"]
+```
+
 - [Представления Django](restic_site/main/views.py) обрабатывают запросы и передают данные в HTML-шаблоны.
 - [Cart](restic_site/main/cart.py) хранит количество порций и цены в сессии Django. Для расчёта стоимости используется `Decimal`.
 - [DataLogicLair](DataLogicLair/) объединяет код доступа к блюдам, рецептам, продуктам и заказам. Приложение вызывает хранимые процедуры SQL Server через `pyodbc`.
 - [Настройки Django](restic_site/restic_site/settings.py) используют SQLite для внутренних таблиц Django, включая сессии.
+
+## ER-диаграмма базы данных
+
+В SQL Server блюдо (`goods`) и продукт (`products`) связаны через рецепт (`goods_products`). В примере с картофелем у гарнира и запеканки один и тот же `product_id`, но разные значения `product_amount` — 150 и 250 г на порцию.
+
+```mermaid
+erDiagram
+    customers ||--o{ customers_orders : "customer_id"
+    orders ||--o{ customers_orders : "order_id"
+    orders ||--o{ goods_order : "order_id"
+    goods ||--o{ goods_order : "goods_id"
+    goods ||--o{ goods_products : "goods_id"
+    products ||--o{ goods_products : "product_id"
+
+    customers {
+        int id
+        string customer_name
+        number summ_money
+    }
+    orders {
+        int id
+    }
+    goods {
+        int id
+        string name
+    }
+    products {
+        int id
+        string name
+        number amount
+    }
+    customers_orders {
+        int customer_id
+        int order_id
+    }
+    goods_order {
+        int order_id
+        int goods_id
+        int amount
+    }
+    goods_products {
+        int goods_id
+        int product_id
+        number product_amount
+    }
+```
+
+### Две порции гарнира в заказе
+
+- `customers_orders` связывает заказ с клиентом.
+- `goods_order.amount` хранит число порций блюда в заказе — 2.
+- `goods_products.product_amount` задаёт расход продукта на порцию — 150 г картофеля.
+- `products.amount` показывает запас на складе — 500 г. На заказ нужно 300 г, поэтому для других блюд остаётся 200 г.
+
+Схема отражает связи и поля из [SQL-запроса](SQLQueryMAIN.sql#L1-L8). Типы данных и кратности связей указаны условно, поскольку в репозитории нет полного описания таблиц SQL Server.
 
 ## Локальный запуск
 
